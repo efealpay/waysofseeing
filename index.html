@@ -11,13 +11,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="app">
-  <div id="map" role="application" aria-label="Map of Ankara with the photographed images"></div>
+  <div class="mapwrap"><div id="map" role="application" aria-label="Map of Ankara with the photographed images"></div><p class="mapnote" id="mapnote" hidden>The street map could not load here; places are shown on a plain background.</p></div>
 
   <aside class="panel" id="panel">
     <header class="head">
@@ -30,7 +29,7 @@
           <p>Each place on the map is an image found in Ankara by a student of <i>FA 171 Introduction to Art, Design and Culture I</i> at Bilkent University. The student photographed it and wrote about 300 words reading it through one concept:</p>
           <ul id="conceptDefs"></ul>
           <p>Texts are published as the students wrote them, without names. Students who asked not to be on the map are not shown. Recognisable people in the photos are blurred.</p>
-          <p class="small">Course instructor: Efe Alpay. Base map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>.</p>
+          <p class="small">Course instructor: Efe Alpay. Base map: <a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
         </div>
       </details>
     </header>
@@ -62,8 +61,7 @@
   </aside>
 </div>
 
-<script src="vendor/leaflet.js"></script>
-<script src="vendor/leaflet.markercluster.js"></script>
+<script src="vendor/maplibre-gl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
