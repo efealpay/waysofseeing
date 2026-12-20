@@ -21,7 +21,7 @@ Plain static files, no build step. GitHub Pages serves them as they are.
 2. For each submission, leave out anyone who wrote "Not for the map".
 3. Remove names, student IDs and course headers from the texts.
 4. Strip photo metadata and blur recognisable people.
-5. Add `data/<semester>.json` and `img/<semester>/`, then add the semester to `data/semesters.json`:
+5. Add `data/<semester>.json` and `img/<semester>/` (photos at about 900 px on the long side, a 160 px square `thumb/<id>.jpg` per place, and optional sharper copies up to 1800 px in `full/` for the full-screen view; without one, full screen uses the 900 px photo), then add the semester to `data/semesters.json`:
 
 ```json
 [
@@ -54,4 +54,4 @@ Plain static files, no build step. GitHub Pages serves them as they are.
   `landmark` (placed at the named landmark), `campus` (no coordinates; approximate spot on campus)
 - `id`: unique across all semesters; it is also the shareable link, e.g. `waysofseeing.efealpay.com/#fa171-f26-01`
 
-Texts are the students' own writing, published without names. Base map © OpenStreetMap contributors, © CARTO.
+Texts are the students' own writing, published without names. Base map: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors.

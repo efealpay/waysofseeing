@@ -16,22 +16,21 @@
 </head>
 <body>
 <div class="app">
-  <div class="mapwrap"><div id="map" role="application" aria-label="Map of Ankara with the photographed images"></div><p class="mapnote" id="mapnote" hidden>The street map could not load here; places are shown on a plain background.</p></div>
+  <div class="mapwrap">
+    <div id="map" role="application" aria-label="Map of Ankara with the photographed images"></div>
+    <div class="legend" id="legend" aria-hidden="true"></div>
+    <p class="mapnote" id="mapnote" hidden>The street map could not load here; places are shown on a plain background.</p>
+  </div>
 
   <aside class="panel" id="panel">
     <header class="head">
-      <p class="kicker">FA 171 · Bilkent University</p>
+      <div class="headrow">
+        <p class="kicker">FA 171 · Bilkent University</p>
+        <button type="button" class="aboutbtn" id="aboutBtn">About this map</button>
+      </div>
       <h1>Ways of Seeing<span>Ankara</span></h1>
-      <p class="lead">Students photographed one image they could stand in front of — a poster, a mural, a monument, a shop window — and read it through one idea from the course. The map grows every semester.</p>
-      <details class="about">
-        <summary>About the project</summary>
-        <div>
-          <p>Each place on the map is an image found in Ankara by a student of <i>FA 171 Introduction to Art, Design and Culture I</i> at Bilkent University. The student photographed it and wrote about 300 words reading it through one concept:</p>
-          <ul id="conceptDefs"></ul>
-          <p>Texts are published as the students wrote them, without names. Students who asked not to be on the map are not shown. Recognisable people in the photos are blurred.</p>
-          <p class="small">Course instructor: Efe Alpay. Base map: <a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
-        </div>
-      </details>
+      <p class="lead">A growing atlas of the images Ankara puts in front of us — posters, murals, monuments, shop windows — each one photographed and read by a student through one idea from the course.</p>
+      <p class="stats" id="stats"></p>
     </header>
 
     <div class="filters" id="filters">
@@ -50,7 +49,10 @@
           <button type="button" id="next" class="arrow" aria-label="Next place">›</button>
         </span>
       </div>
-      <div class="gallery" id="gallery"></div>
+      <div class="gwrap">
+        <div class="gallery" id="gallery"></div>
+        <span class="gcount" id="gcount"></span>
+      </div>
       <div class="dots" id="dots"></div>
       <p class="dmeta" id="dmeta"></p>
       <h2 id="dtitle"></h2>
@@ -61,7 +63,40 @@
   </aside>
 </div>
 
+<div class="intro" id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle" hidden>
+  <div class="introcard">
+    <button type="button" class="introx" id="introX" aria-label="Close and explore the map">×</button>
+    <p class="kicker">FA 171 Introduction to Art, Design and Culture · Bilkent University</p>
+    <h2 id="introTitle">Ways of Seeing<span>Ankara</span></h2>
+    <p class="introlead">Every image in a city was made by someone, for someone, and placed somewhere on purpose. This map collects images that first-year students at Bilkent University found in Ankara and stopped to read closely.</p>
+    <p>Each semester, students go out onto campus and into the city, choose one image they can stand in front of, photograph it and write about it through one idea from the course. The title comes from John Berger’s <i>Ways of Seeing</i> (1972), which argues that what we know and believe shapes what we see.</p>
+    <h3>The ideas, and their colours on the map</h3>
+    <ul class="ideas" id="introIdeas"></ul>
+    <h3>How to explore</h3>
+    <ol class="how">
+      <li><b>Click a photo on the map</b> to open it and read what the student saw.</li>
+      <li><b>Stacks of photos</b> hold several places close together. Click one, or zoom in, and they spread out.</li>
+      <li><b>Filter</b> by semester or by idea in the side panel.</li>
+      <li><b>Click any photo</b> in the panel to see it full screen.</li>
+    </ol>
+    <p class="small">Texts appear as the students wrote them, without names. Students who chose not to be on the map are left out, and recognisable people are blurred. Course instructor: Efe Alpay. Base map: <a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+    <button type="button" class="go" id="introGo">Explore the map</button>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Photo, full screen" hidden>
+  <div class="lbstage" id="lbstage"></div>
+  <div class="lbbar">
+    <p class="lbcap" id="lbcap"></p>
+    <span class="lbn" id="lbn"></span>
+  </div>
+  <button type="button" class="lbbtn lbclose" id="lbClose" aria-label="Close">×</button>
+  <button type="button" class="lbbtn lbprev" id="lbPrev" aria-label="Previous photo">‹</button>
+  <button type="button" class="lbbtn lbnext" id="lbNext" aria-label="Next photo">›</button>
+</div>
+
 <script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/supercluster.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
