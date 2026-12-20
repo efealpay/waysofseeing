@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ways of Seeing — Ankara</title>
+<meta name="description" content="A growing map of images in Ankara read by Bilkent University students through ideas from FA 171 Introduction to Art, Design and Culture: ways of seeing, context and meaning, the gaze, and monuments.">
+<meta property="og:title" content="Ways of Seeing — Ankara">
+<meta property="og:description" content="Images on the streets, campuses and museums of Ankara, photographed and read by Bilkent FA 171 students.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <div id="map" role="application" aria-label="Map of Ankara with the photographed images"></div>
+
+  <aside class="panel" id="panel">
+    <header class="head">
+      <p class="kicker">FA 171 · Bilkent University</p>
+      <h1>Ways of Seeing<span>Ankara</span></h1>
+      <p class="lead">Students photographed one image they could stand in front of — a poster, a mural, a monument, a shop window — and read it through one idea from the course. The map grows every semester.</p>
+      <details class="about">
+        <summary>About the project</summary>
+        <div>
+          <p>Each place on the map is an image found in Ankara by a student of <i>FA 171 Introduction to Art, Design and Culture I</i> at Bilkent University. The student photographed it and wrote about 300 words reading it through one concept:</p>
+          <ul id="conceptDefs"></ul>
+          <p>Texts are published as the students wrote them, without names. Students who asked not to be on the map are not shown. Recognisable people in the photos are blurred.</p>
+          <p class="small">Course instructor: Efe Alpay. Base map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>.</p>
+        </div>
+      </details>
+    </header>
+
+    <div class="filters" id="filters">
+      <div class="row" id="semesters" aria-label="Semester"></div>
+      <div class="row" id="concepts" aria-label="Concept"></div>
+      <p class="count" id="count" aria-live="polite"></p>
+    </div>
+
+    <ol class="list" id="list"></ol>
+
+    <article class="detail" id="detail" hidden>
+      <div class="dnav">
+        <button type="button" id="back" class="link">← All places</button>
+        <span>
+          <button type="button" id="prev" class="arrow" aria-label="Previous place">‹</button>
+          <button type="button" id="next" class="arrow" aria-label="Next place">›</button>
+        </span>
+      </div>
+      <div class="gallery" id="gallery"></div>
+      <div class="dots" id="dots"></div>
+      <p class="dmeta" id="dmeta"></p>
+      <h2 id="dtitle"></h2>
+      <p class="dplace" id="dplace"></p>
+      <p class="dloc" id="dloc"></p>
+      <div class="text" id="dtext"></div>
+    </article>
+  </aside>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

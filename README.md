@@ -1,0 +1,57 @@
+# Ways of Seeing — Ankara
+
+A growing public map of images in Ankara, photographed and read by students of
+FA 171 Introduction to Art, Design and Culture I at Bilkent University.
+
+Live at https://waysofseeing.efealpay.com
+
+## How the site is built
+
+Plain static files, no build step. GitHub Pages serves them as they are.
+
+- `index.html`, `style.css`, `app.js`: the page
+- `vendor/`: Leaflet 1.9.4 and Leaflet.markercluster 1.5.3 (copied in, no CDN)
+- `data/semesters.json`: the list of semesters shown in the filter
+- `data/<semester>.json`: one file per semester, one entry per place
+- `img/<semester>/`: photos (`<id>-1.jpg`, `<id>-2.jpg`, …) and `thumb/<id>.jpg` (160 px, used on the map pins)
+
+## Adding a new semester
+
+1. Collect that semester's submission PDFs in one folder.
+2. For each submission, leave out anyone who wrote "Not for the map".
+3. Remove names, student IDs and course headers from the texts.
+4. Strip photo metadata and blur recognisable people.
+5. Add `data/<semester>.json` and `img/<semester>/`, then add the semester to `data/semesters.json`:
+
+```json
+[
+  {"id": "2026-fall",   "label": "Fall 2026",   "file": "data/2026-fall.json"},
+  {"id": "2027-spring", "label": "Spring 2027", "file": "data/2027-spring.json"}
+]
+```
+
+## One place in a semester file
+
+```json
+{
+  "id": "fa171-f26-01",
+  "semester": "2026-fall",
+  "course": "FA 171",
+  "concept": "CM",
+  "title": "Street direction signs covered in stickers",
+  "place": "John F. Kennedy Street, Kavaklıdere",
+  "lat": 39.9086,
+  "lng": 32.8567,
+  "loc": "gps",
+  "photos": ["fa171-f26-01-1.jpg"],
+  "text": "Paragraph one.\n\nParagraph two."
+}
+```
+
+- `concept`: `WS` ways of seeing, `CM` context and meaning, `GZ` the gaze,
+  `MON` monument / counter-monument, `OT` another lens
+- `loc`: `gps` (student's coordinates), `approx` (student said approximate),
+  `landmark` (placed at the named landmark), `campus` (no coordinates; approximate spot on campus)
+- `id`: unique across all semesters; it is also the shareable link, e.g. `waysofseeing.efealpay.com/#fa171-f26-01`
+
+Texts are the students' own writing, published without names. Base map © OpenStreetMap contributors, © CARTO.
