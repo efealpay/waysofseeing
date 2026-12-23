@@ -18,7 +18,52 @@ var store = {
   set: function(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
 };
 
-var state = { items: [], byId: {}, semesters: [], sem: 'all', con: 'all', current: null };
+var state = { items: [], byId: {}, semesters: [], sem: 'all', con: 'all', q: '', terms: [], view: 'map', current: null };
+
+/* ---------- text helpers ---------- */
+// Same-length folding, so positions in the folded text match the original: "Kavaklıdere" is found by "kavaklidere".
+var FOLD = {'ı':'i','İ':'i','’':"'",'‘':"'",'“':'"','”':'"'};
+function fold(s){
+  var out = '';
+  for (var i = 0; i < s.length; i++){
+    var c = s[i];
+    out += FOLD[c] || (c < '\u0080' ? c.toLowerCase() : (c.normalize('NFD')[0] || c).toLowerCase()[0]);
+  }
+  return out;
+}
+function hl(s){                       // escape, and mark the search words
+  s = String(s == null ? '' : s);
+  var words = state.terms.filter(function(t){ return t.length > 1; });
+  if (!words.length) return esc(s);
+  var f = fold(s), hits = [];
+  words.forEach(function(t){ var i = -1; while ((i = f.indexOf(t, i + 1)) > -1) hits.push([i, i + t.length]); });
+  hits.sort(function(a, b){ return a[0] - b[0]; });
+  var out = '', at = 0;
+  hits.forEach(function(h){
+    if (h[1] <= at) return;
+    var from = Math.max(at, h[0]);
+    out += esc(s.slice(at, from)) + '<mark>' + esc(s.slice(from, h[1])) + '</mark>'; at = h[1];
+  });
+  return out + esc(s.slice(at));
+}
+function excerpt(it){                 // the opening lines, or the passage that matches the search
+  var t = it.text.replace(/\s+/g, ' '), start = 0;
+  if (state.terms.length){
+    var f = fold(t);
+    for (var i = 0; i < state.terms.length; i++){
+      var at = state.terms[i].length > 1 ? f.indexOf(state.terms[i]) : -1;
+      if (at > 90){ start = t.indexOf(' ', at - 50) + 1; break; }
+      if (at > -1) break;
+    }
+  }
+  var cut = t.slice(start, start + 260);
+  if (start + 260 < t.length) cut = cut.slice(0, cut.lastIndexOf(' ')) + '…';
+  return (start ? '… ' : '') + cut;
+}
+function idea(k){ return '<span class="idea" style="--c:var(--' + esc(k) + ')"><i></i>' + esc(CONCEPTS[k].name) + '</span>'; }
+function photosN(it){ return it.photos.length + (it.photos.length === 1 ? ' photo' : ' photos'); }
+function ratio(it, i){ var z = it.sizes && it.sizes[i || 0]; return z ? z[0] / z[1] : 1; }
+var small = window.matchMedia('(max-width:820px)');
 
 /* ---------- map ---------- */
 var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -61,14 +106,17 @@ function buildIndex(){
 function thumbUrl(it){ return 'img/' + it.semester + '/thumb/' + it.id + '.jpg'; }
 
 function pinEl(it){
-  var wrap = document.createElement('div'); wrap.className = 'mk';
+  var wrap = document.createElement('div'); wrap.className = 'mk'; wrap.style.setProperty('--c0', 'var(--' + it.concept + ')');
   var b = document.createElement('button');
-  b.type = 'button'; b.className = 'tile'; b.dataset.id = it.id;
+  b.type = 'button'; b.className = 'tile mount' + (it.photos.length > 1 ? ' multi' : ''); b.dataset.id = it.id;
   b.style.setProperty('--c', 'var(--' + it.concept + ')');
-  b.setAttribute('aria-label', it.title + ' — ' + CONCEPTS[it.concept].name);
-  b.innerHTML = '<span class="ph"><img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false"></span>'
-    + '<span class="tip">' + esc(it.title) + '</span>';
-  b.addEventListener('click', function(e){ e.stopPropagation(); open(it.id, true); });
+  b.setAttribute('aria-label', it.title + ', ' + CONCEPTS[it.concept].name + ', ' + it.place);
+  b.innerHTML = '<img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false">';
+  b.addEventListener('click', function(e){ e.stopPropagation(); open(it.id, {fromMap: true}); });
+  b.addEventListener('pointerenter', function(e){ if (e.pointerType === 'mouse') peekSoon(it, b); });
+  b.addEventListener('pointerleave', hidePeek);
+  b.addEventListener('focus', function(){ if (b.matches(':focus-visible')) showPeek(it, b); });
+  b.addEventListener('blur', hidePeek);
   wrap.appendChild(b);
   return wrap;
 }
@@ -76,22 +124,110 @@ function clusterEl(f){
   var wrap = document.createElement('div'); wrap.className = 'mk mkc';
   var b = document.createElement('button');
   b.type = 'button'; b.className = 'stack';
-  var n = f.properties.point_count;
-  b.setAttribute('aria-label', n + ' places here. Zoom in');
-  var leaves = index.getLeaves(f.properties.cluster_id, 3);
-  b.innerHTML = leaves.map(function(l, i){
-    var it = state.byId[l.properties.id];
-    return '<span class="card c' + i + '" style="--c:var(--' + it.concept + ')"><img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false"></span>';
-  }).reverse().join('') + '<span class="num">' + n + '</span>';
   var cid = f.properties.cluster_id, coords = f.geometry.coordinates;
-  b.addEventListener('click', function(e){
-    e.stopPropagation();
+  var ids = index.getLeaves(cid, Infinity).map(function(l){ return l.properties.id; });
+  b.dataset.ids = ids.join(' ');
+  b.setAttribute('aria-label', ids.length + ' places here. Open the stack');
+  b.innerHTML = ids.slice(0, 3).map(function(id, i){
+    var it = state.byId[id];
+    return '<span class="card mount c' + i + '" style="--c:var(--' + it.concept + ')"><img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false"></span>';
+  }).reverse().join('') + '<span class="num">' + ids.length + '</span>';
+  var zoomIn = function(){
+    hideTray();
     var z = Math.min(index.getClusterExpansionZoom(cid), MAXCLUSTER + 1);
     map.easeTo({center: coords, zoom: Math.max(z, map.getZoom() + 1), duration: 900, easing: easeInOut});
+  };
+  var stack = {ids: ids, el: b, zoomIn: zoomIn}, pointer = '';
+  b.addEventListener('pointerdown', function(e){ pointer = e.pointerType; });
+  b.addEventListener('click', function(e){
+    e.stopPropagation();
+    if (e.detail === 0 || (pointer && pointer !== 'mouse')) showTray(stack, true, e.detail === 0); else zoomIn();
   });
+  b.addEventListener('pointerenter', function(e){ if (e.pointerType === 'mouse') traySoon(stack); });
+  b.addEventListener('pointerleave', function(e){ if (e.pointerType === 'mouse') trayLeave(); });
   wrap.appendChild(b);
   return wrap;
 }
+
+/* ---------- preview card and stack tray ---------- */
+var peekTimer = 0, trayTimer = 0, trayFor = null, traySticky = false;
+function beside(box, anchor){          // next to the marker, on the side with room, always inside the map
+  var w = $('mapwrap').getBoundingClientRect(), a = anchor.getBoundingClientRect(), gap = 10, edge = 10;
+  var bw = box.offsetWidth, bh = box.offsetHeight;
+  var l = a.left - w.left, t = a.top - w.top, x, y = t + a.height / 2 - bh / 2;
+  if (l + a.width + gap + bw + edge <= w.width) x = l + a.width + gap;
+  else if (l - gap - bw >= edge) x = l - gap - bw;
+  else {
+    x = l + a.width / 2 - bw / 2;
+    y = t - gap - bh >= edge ? t - gap - bh : t + a.height + gap;
+  }
+  box.style.left = Math.round(Math.max(edge, Math.min(x, w.width - bw - edge))) + 'px';
+  box.style.top = Math.round(Math.max(edge, Math.min(y, w.height - bh - edge))) + 'px';
+}
+function appear(box){
+  if (!reduce) box.animate([{opacity: 0, transform: 'scale(.97)'}, {opacity: 1, transform: 'none'}], {duration: 150, easing: 'ease-out'});
+}
+function showPeek(it, anchor){
+  clearTimeout(peekTimer);
+  if (map.isMoving() || !anchor.isConnected || it.id === state.current) return;
+  hideTray();
+  var p = $('peek');
+  p.style.setProperty('--c', 'var(--' + it.concept + ')');
+  p.innerHTML = '<img alt="" style="aspect-ratio:' + Math.max(.86, ratio(it)).toFixed(3) + ';background-image:url(' + esc(thumbUrl(it)) + ')" src="' + esc(photoUrl(it, it.photos[0])) + '">'
+    + '<div>' + idea(it.concept) + '<b>' + hl(it.title) + '</b><span class="pl">' + hl(it.place) + '</span>'
+    + '<p class="ex">' + hl(excerpt(it)) + '</p><span class="m">' + esc(semLabel(it.semester)) + ', ' + photosN(it) + '</span></div>';
+  p.hidden = false; beside(p, anchor); appear(p);
+}
+function peekSoon(it, anchor){ clearTimeout(peekTimer); peekTimer = setTimeout(function(){ showPeek(it, anchor); }, 90); }
+function hidePeek(){ clearTimeout(peekTimer); $('peek').hidden = true; }
+
+function trayPreview(it){
+  var d = $('tray').querySelector('.tprev'); if (!d) return;
+  d.innerHTML = '<img alt="" src="' + esc(photoUrl(it, it.photos[0])) + '" style="background-image:url(' + esc(thumbUrl(it)) + ')">'
+    + '<div>' + idea(it.concept) + '<b>' + hl(it.title) + '</b><span class="pl">' + hl(it.place) + '</span><p class="ex">' + hl(excerpt(it)) + '</p></div>';
+  $('tray').querySelectorAll('[data-id]').forEach(function(b){ b.classList.toggle('on', b.dataset.id === it.id); });
+}
+function showTray(stack, sticky, focus){
+  clearTimeout(trayTimer);
+  if (map.isMoving() || !stack.el.isConnected) return;
+  if (trayFor === stack){ traySticky = traySticky || sticky; if (focus) $('tray').querySelector('[data-id]').focus(); return; }
+  hidePeek();
+  trayFor = stack; traySticky = !!sticky;
+  var t = $('tray'), its = stack.ids.map(function(id){ return state.byId[id]; });
+  its.sort(function(a, b){ return state.items.indexOf(a) - state.items.indexOf(b); });
+  t.style.setProperty('--cols', Math.max(3, Math.min(4, its.length)));
+  t.innerHTML = '<div class="thead"><b>' + its.length + ' places here</b><button type="button" class="tzoom">Zoom in</button></div>'
+    + '<ul>' + its.map(function(it){
+      return '<li><button type="button" data-id="' + esc(it.id) + '" style="--c:var(--' + it.concept + ')"><span class="mount"><img alt="" src="' + esc(thumbUrl(it)) + '"></span>'
+        + '<span class="tt"><b>' + esc(it.title) + '</b><span>' + esc(it.place) + '</span></span></button></li>';
+    }).join('') + '</ul><div class="tprev" aria-hidden="true"></div>';
+  t.hidden = false; trayPreview(its[0]); beside(t, stack.el); appear(t);
+  stack.el.classList.add('open');
+  if (focus) t.querySelector('[data-id]').focus();
+}
+function traySoon(stack){ clearTimeout(trayTimer); trayTimer = setTimeout(function(){ showTray(stack, false); }, 110); }
+function trayLeave(){ clearTimeout(trayTimer); if (!traySticky) trayTimer = setTimeout(hideTray, 260); }
+function hideTray(){
+  clearTimeout(trayTimer);
+  if (!trayFor) return;
+  trayFor.el.classList.remove('open');
+  trayFor = null; traySticky = false; $('tray').hidden = true;
+}
+$('tray').addEventListener('pointerenter', function(){ clearTimeout(trayTimer); });
+$('tray').addEventListener('pointerleave', function(e){ if (e.pointerType === 'mouse') trayLeave(); });
+['pointerover', 'focusin'].forEach(function(ev){
+  $('tray').addEventListener(ev, function(e){ var b = e.target.closest('[data-id]'); if (b) trayPreview(state.byId[b.dataset.id]); });
+});
+$('tray').addEventListener('click', function(e){
+  var b = e.target.closest('[data-id]');
+  if (b) open(b.dataset.id, {fromMap: true});
+  else if (e.target.closest('.tzoom')) trayFor.zoomIn();
+});
+document.addEventListener('pointerdown', function(e){
+  if (trayFor && !e.target.closest('#tray') && !trayFor.el.contains(e.target)) hideTray();
+});
+map.on('movestart', function(){ hidePeek(); hideTray(); });
+
 function easeInOut(t){ return t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2; }
 
 function px(ll){ return map.project(ll); }
@@ -187,23 +323,43 @@ function resetMarkers(){
   onScreen = {}; lastZ = null;
   buildIndex(); updateMarkers();
 }
+var needFit = false;
 function fitVisible(){
+  if (state.view !== 'map'){ needFit = true; return; }
+  needFit = false;
   var v = visible(); if (!v.length) return;
   var bb = new maplibregl.LngLatBounds();
   v.forEach(function(it){ bb.extend([it.lng, it.lat]); });
-  map.fitBounds(bb, {padding: {top: 90, bottom: 60, left: 70, right: 70}, maxZoom: 14, duration: 1100, easing: easeInOut});
+  map.fitBounds(bb, {padding: {top: 90, bottom: 50, left: 70, right: 70}, maxZoom: 14, duration: 1100, easing: easeInOut});
+}
+// the lowest zoom, from street level up, at which this place stands on its own
+function soloZoom(it){
+  for (var z = 15; z <= MAXCLUSTER; z++){
+    var alone = index.getClusters([it.lng - .02, it.lat - .02, it.lng + .02, it.lat + .02], z)
+      .some(function(f){ return f.properties.id === it.id; });
+    if (alone) return z + .05;
+  }
+  return MAXCLUSTER + 1.05;
+}
+function flyTo(it){
+  map.flyTo({center: [it.lng, it.lat], zoom: Math.max(map.getZoom(), soloZoom(it)), offset: [0, 34], speed: 0.9, curve: 1.5, essential: true});
+  map.once('moveend', function(){ if (state.current === it.id) highlight(it.id); });
 }
 function highlight(id){
-  document.querySelectorAll('.tile.on').forEach(function(p){ p.classList.remove('on'); p.parentNode.classList.remove('top'); });
+  document.querySelectorAll('.mk .on').forEach(function(p){ p.classList.remove('on'); p.parentNode.classList.remove('top'); });
+  document.querySelector('.app').classList.toggle('picked', !!state.current);
   if (!id) return;
-  var p = document.querySelector('.tile[data-id="' + id + '"]');
+  // look only at live markers: ones that are animating away are still in the page
+  var k = Object.keys(onScreen).filter(function(k){ var d = inner(onScreen[k]).dataset; return d.id === id || (' ' + d.ids + ' ').indexOf(' ' + id + ' ') > -1; })[0];
+  var p = k && inner(onScreen[k]);
   if (p){ p.classList.add('on'); p.parentNode.classList.add('top'); }
 }
 
 /* ---------- panel ---------- */
 function visible(){
   return state.items.filter(function(it){
-    return (state.sem === 'all' || it.semester === state.sem) && (state.con === 'all' || it.concept === state.con);
+    return (state.sem === 'all' || it.semester === state.sem) && (state.con === 'all' || it.concept === state.con)
+      && state.terms.every(function(t){ return it.find.indexOf(t) > -1; });
   });
 }
 function photoUrl(it, f){ return 'img/' + it.semester + '/' + f; }
@@ -217,11 +373,9 @@ function renderStatic(){
   $('introIdeas').innerHTML = cons.map(function(k){
     return '<li style="--c:var(--' + k + ')"><b>' + esc(CONCEPTS[k].name) + '</b><span>' + esc(CONCEPTS[k].def) + '</span></li>';
   }).join('');
-  $('legend').innerHTML = cons.map(function(k){
-    return '<span style="--c:var(--' + k + ')"><i></i>' + esc(CONCEPTS[k].name) + '</span>';
-  }).join('');
   var n = state.items.length, s = state.semesters.length;
-  $('stats').innerHTML = '<b>' + n + '</b> images · <b>' + s + '</b> ' + (s === 1 ? 'semester' : 'semesters') + ' · <b>' + cons.length + '</b> ideas';
+  var stats = '<b>' + n + '</b> images, <b>' + s + '</b> ' + (s === 1 ? 'semester' : 'semesters') + ', <b>' + cons.length + '</b> ideas';
+  document.querySelectorAll('[data-stats]').forEach(function(p){ p.innerHTML = stats; });
 }
 function renderFilters(){
   var sems = [{id:'all', label:'All semesters'}].concat(state.semesters);
@@ -230,19 +384,92 @@ function renderFilters(){
   }).join('');
   $('concepts').innerHTML = ['all'].concat(usedConcepts()).map(function(k){
     if (k === 'all') return '<button type="button" class="chip" data-con="all" aria-pressed="'+(state.con==='all')+'">All ideas</button>';
-    return '<button type="button" class="chip" data-con="'+k+'" style="--c:var(--'+k+')" aria-pressed="'+(state.con===k)+'"><i></i>'+esc(CONCEPTS[k].name)+'</button>';
+    return '<button type="button" class="chip" data-con="'+k+'" style="--c:var(--'+k+')" aria-pressed="'+(state.con===k)+'"><i></i>'+esc(CONCEPTS[k].name)+' <small>'+state.items.filter(function(it){ return it.concept === k && (state.sem === 'all' || it.semester === state.sem); }).length+'</small></button>';
   }).join('');
 }
+var EMPTY = function(){
+  return '<div class="empty"><p>No places match ' + (state.q ? '“' + esc(state.q) + '”' : 'this choice') + (state.q && (state.sem !== 'all' || state.con !== 'all') ? ' with these filters' : '') + '.</p>'
+    + '<button type="button" class="chip" data-clear>Show all places</button></div>';
+};
 function renderList(){
   var v = visible();
   $('count').textContent = v.length + (v.length === 1 ? ' place' : ' places');
   $('list').innerHTML = v.length ? v.map(function(it){
     return '<li><button type="button" data-id="'+esc(it.id)+'" style="--c:var(--'+esc(it.concept)+')">'
-      + '<img loading="lazy" src="'+esc(thumbUrl(it))+'" alt="" width="72" height="72">'
-      + '<span><em>'+esc(CONCEPTS[it.concept].name)+'</em><b>'+esc(it.title)+'</b><span>'+esc(it.place)+'</span></span></button></li>';
-  }).join('') : '<li class="empty">No places for this choice yet.</li>';
+      + '<span class="mount"><img loading="lazy" src="'+esc(thumbUrl(it))+'" alt="" width="72" height="72"></span>'
+      + '<span class="lt">'+idea(it.concept)+'<b>'+hl(it.title)+'</b><span class="pl">'+hl(it.place)+'</span><span class="ex">'+hl(excerpt(it))+'</span></span></button></li>';
+  }).join('') : '<li>' + EMPTY() + '</li>';
 }
-function render(){ renderFilters(); renderList(); resetMarkers(); }
+
+/* ---------- contact sheet ---------- */
+var sheetDirty = true;
+function renderSheet(){
+  if (state.view !== 'sheet'){ sheetDirty = true; return; }
+  sheetDirty = false;
+  var v = visible();
+  $('cards').innerHTML = v.length ? v.map(function(it){
+    return '<article class="cd'+(it.id === state.current ? ' on' : '')+'" data-id="'+esc(it.id)+'" style="--c:var(--'+esc(it.concept)+')">'
+      + '<button type="button" class="cdopen" aria-label="Read: '+esc(it.title)+'">'
+      + '<span class="mount'+(it.photos.length > 1 ? ' multi' : '')+'"><img loading="lazy" alt="" src="'+esc(photoUrl(it, it.photos[0]))+'" style="aspect-ratio:'+ratio(it).toFixed(4)+'"></span>'
+      + '<span class="cdmeta">'+idea(it.concept)+'<span>'+esc(semLabel(it.semester))+(it.photos.length > 1 ? ', '+photosN(it) : '')+'</span></span>'
+      + '<b class="cdt">'+hl(it.title)+'</b><span class="ex">'+hl(excerpt(it))+'</span></button>'
+      + '<button type="button" class="cdloc" title="Show on the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>'
+      + '<span>'+hl(it.place)+'</span><span class="sr">. Show on the map</span></button></article>';
+  }).join('') : EMPTY();
+  layoutSheet();
+}
+function layoutSheet(){                // columns of uneven heights, filled in reading order
+  var box = $('cards'), cards = [].slice.call(box.querySelectorAll('.cd')), W = box.clientWidth;
+  if (!cards.length || !W){ box.style.height = ''; return; }
+  var sm = small.matches, gap = sm ? 14 : 30, rowGap = sm ? 22 : 40;
+  var n = sm ? 2 : Math.max(2, Math.min(6, Math.floor((W + gap) / (264 + gap)))), w = (W - gap * (n - 1)) / n;
+  cards.forEach(function(c){ c.style.width = w + 'px'; });
+  var hs = cards.map(function(c){ return c.offsetHeight; }), cols = [];
+  for (var i = 0; i < n; i++) cols.push(0);
+  cards.forEach(function(c, i){
+    var k = 0; cols.forEach(function(h, j){ if (h < cols[k] - 1) k = j; });
+    c.style.transform = 'translate(' + (k * (w + gap)).toFixed(1) + 'px,' + cols[k].toFixed(1) + 'px)';
+    cols[k] += hs[i] + rowGap;
+  });
+  box.style.height = Math.max.apply(null, cols) + 'px';
+}
+var sheetW = 0;
+new ResizeObserver(function(){ var w = $('cards').clientWidth; if (w && w !== sheetW){ sheetW = w; layoutSheet(); } }).observe($('cards'));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutSheet);
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', layoutSheet);
+
+function render(){ renderFilters(); renderList(); renderSheet(); resetMarkers(); }
+
+/* ---------- views and addresses ---------- */
+var scrolls = {map: 0, sheet: 0};
+function base(){ return state.view === 'sheet' ? '#contact-sheet' : location.pathname + location.search; }
+function setView(v){
+  if (v === state.view) return;
+  hidePeek(); hideTray();
+  if (small.matches) scrolls[state.view] = window.scrollY;
+  state.view = v; $('app').dataset.view = v;
+  $('vMap').setAttribute('aria-pressed', String(v === 'map')); $('vSheet').setAttribute('aria-pressed', String(v === 'sheet'));
+  $('sheet').hidden = v !== 'sheet'; $('mapwrap').inert = v === 'sheet';
+  $('backLabel').textContent = v === 'sheet' ? 'Contact sheet' : 'All places';
+  if (!state.current) history.replaceState(null, '', base());
+  if (small.matches) window.scrollTo(0, scrolls[v]);
+  if (v === 'sheet'){
+    if (sheetDirty) renderSheet(); else layoutSheet();
+    markCard(true);
+  } else {
+    map.resize();
+    if (state.current) flyTo(state.byId[state.current]); else if (needFit) fitVisible();
+    updateMarkers();
+  }
+  facts();
+}
+function markCard(scroll){
+  document.querySelectorAll('.cd.on').forEach(function(c){ c.classList.remove('on'); });
+  var c = state.current && document.querySelector('.cd[data-id="' + state.current + '"]');
+  if (!c) return;
+  c.classList.add('on');
+  if (scroll && state.view === 'sheet' && !small.matches) c.scrollIntoView({block: 'nearest', behavior: reduce ? 'auto' : 'smooth'});
+}
 
 var LOCNOTE = {
   gps: '',
@@ -252,43 +479,69 @@ var LOCNOTE = {
 };
 function semLabel(id){ var s = state.semesters.filter(function(x){return x.id===id;})[0]; return s ? s.label : id; }
 
-function open(id, fromMap){
+var lastFocus = null;
+function facts(){                      // place, coordinates, semester
+  var it = state.byId[state.current]; if (!it) return;
+  var c = it.loc === 'campus' ? '' : Math.abs(it.lat).toFixed(4) + '° ' + (it.lat < 0 ? 'S' : 'N') + ', ' + Math.abs(it.lng).toFixed(4) + '° ' + (it.lng < 0 ? 'W' : 'E');
+  $('dfacts').innerHTML = '<div><b>' + hl(it.place) + '</b>'
+    + (c ? '<span class="co">' + c + '</span>' : '')
+    + (LOCNOTE[it.loc] ? '<span>' + esc(LOCNOTE[it.loc]) + '</span>' : '')
+    + '<span>' + esc(semLabel(it.semester)) + ', ' + esc(it.course) + '</span></div>'
+    + '<div class="fa">' + (state.view === 'sheet' ? '<button type="button" class="chip" data-tomap>Show on the map</button>' : '')
+    + (c ? '<a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=' + it.lat + ',' + it.lng + '">Google Maps</a>' : '') + '</div>';
+}
+function open(id, o){
   var it = state.byId[id]; if (!it) return;
-  state.current = id;
-  $('list').hidden = true; $('detail').hidden = false; $('panel').classList.add('reading');
+  o = o || {};
+  var had = state.current, a = document.activeElement;
+  if (!had) lastFocus = a && a !== document.body ? a : null;
+  state.current = id; hidePeek(); hideTray();
+  $('list').hidden = true; $('detail').hidden = false; $('panel').classList.add('reading'); document.body.classList.add('reading-on');
   $('detail').style.setProperty('--c', 'var(--' + it.concept + ')');
   $('gallery').innerHTML = it.photos.map(function(f, i){
     return '<button type="button" class="slide" data-i="'+i+'" aria-label="Open photo '+(i+1)+' full screen">'
-      + '<img src="'+esc(photoUrl(it, f))+'" alt="'+esc(it.title)+(it.photos.length>1?' — photo '+(i+1):'')+'"'+(i?' loading="lazy"':'')+'></button>';
+      + '<img src="'+esc(photoUrl(it, f))+'" alt="'+esc(it.title)+(it.photos.length>1?', photo '+(i+1):'')+'"'+(i?' loading="lazy"':'')+'></button>';
   }).join('');
   $('gallery').scrollLeft = 0;
   $('gcount').textContent = it.photos.length > 1 ? '1 / ' + it.photos.length : '';
-  $('dots').innerHTML = it.photos.length > 1 ? it.photos.map(function(_, i){
-    return '<button type="button" data-i="'+i+'" aria-label="Photo '+(i+1)+'" aria-current="'+(i===0)+'"></button>';
+  $('strip').innerHTML = it.photos.length > 1 ? it.photos.map(function(f, i){
+    return '<button type="button" data-i="'+i+'" aria-label="Photo '+(i+1)+'" aria-current="'+(i===0)+'"><img alt="" src="'+esc(photoUrl(it, f))+'"></button>';
   }).join('') : '';
-  $('dmeta').innerHTML = '<i>'+esc(CONCEPTS[it.concept].name)+'</i><span>'+esc(semLabel(it.semester))+' · '+esc(it.course)+'</span>';
-  $('dtitle').textContent = it.title;
-  $('dplace').textContent = it.place;
-  $('dloc').textContent = LOCNOTE[it.loc] || '';
-  $('dtext').innerHTML = it.text.split(/\n\n+/).map(function(p){ return '<p>'+esc(p)+'</p>'; }).join('');
+  var v = visible(), at = v.indexOf(it);
+  $('dpos').textContent = at > -1 ? (at + 1) + ' of ' + v.length : '';
+  $('didea').innerHTML = idea(it.concept);
+  $('dtitle').innerHTML = hl(it.title);
+  facts();
+  $('dtext').innerHTML = it.text.split(/\n\n+/).map(function(p){ return '<p>'+hl(p)+'</p>'; }).join('');
   $('panel').scrollTop = 0;
-  if (window.innerWidth <= 820 && !fromMap) $('detail').scrollIntoView({block: 'start'});
-  if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
-  map.flyTo({center: [it.lng, it.lat], zoom: Math.max(map.getZoom(), MAXCLUSTER + 0.6), speed: 0.8, curve: 1.5, essential: true,
-    padding: {top: 80, bottom: 0, left: 0, right: 0}});
-  map.once('moveend', function(){ highlight(id); });
+  if (small.matches && state.view === 'map' && !o.fromMap) $('detail').scrollIntoView({block: 'start'});
+  if (location.hash !== '#' + id){
+    if (had) history.replaceState(null, '', '#' + id); else history.pushState(null, '', '#' + id);
+  }
+  if (!had && !lb.open) $('dtitle').focus({preventScroll: true});
+  markCard(true);
   highlight(id);
+  if (state.view === 'map') flyTo(it);
 }
-function close(){
+function close(quiet){
+  if (!state.current) return;
   state.current = null;
-  $('detail').hidden = true; $('list').hidden = false; $('panel').classList.remove('reading');
-  history.replaceState(null, '', location.pathname + location.search);
-  highlight(null);
+  $('detail').hidden = true; $('list').hidden = false; $('panel').classList.remove('reading'); document.body.classList.remove('reading-on');
+  history.replaceState(null, '', base());
+  markCard(); highlight(null);
+  if (!quiet && lastFocus && lastFocus.isConnected) lastFocus.focus({preventScroll: true});
+  lastFocus = null;
 }
 function step(d){
   var v = visible(); if (!v.length) return;
   var i = v.findIndex(function(it){ return it.id === state.current; });
-  open(v[(i + d + v.length) % v.length].id, false);
+  open(v[(i + d + v.length) % v.length].id, {fromMap: true});
+}
+function route(){                      // the address decides: #contact-sheet, #<place>, or the map
+  var h = location.hash.slice(1);
+  if (state.byId[h]){ if (h !== state.current) open(h); return; }
+  if (state.current) close();
+  setView(h === 'contact-sheet' ? 'sheet' : 'map');
 }
 
 /* ---------- lightbox ---------- */
@@ -318,10 +571,10 @@ function lbShow(dir){
     else old.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(' + -dir * 48 + 'px)'}],
       {duration: 240, fill: 'forwards'}).onfinish = function(){ old.remove(); };
   }
-  $('lbcap').innerHTML = '<i style="--c:var(--' + it.concept + ')">' + esc(CONCEPTS[it.concept].name) + '</i>'
-    + '<b>' + esc(it.title) + '</b><span>' + esc(it.place) + '</span>';
+  $('lbcap').innerHTML = idea(it.concept)
+    + '<b>' + esc(it.title) + '</b><span class="pl">' + esc(it.place) + '</span>';
   $('lbn').textContent = (lb.i + 1) + ' / ' + lb.seq.length;
-  if (it.id !== state.current) open(it.id, true);
+  if (it.id !== state.current) open(it.id, {fromMap: true});
   return img;
 }
 function lbOpen(id, j, fromEl){
@@ -390,12 +643,12 @@ function showIntro(){
   }
   $('introGo').focus({preventScroll: true});
 }
-function hideIntro(){
+function hideIntro(e){
   var el = $('intro'); if (el.hidden) return;
   store.set('wos-intro', '1');
   var done = function(){ el.hidden = true; };
   if (reduce) done(); else el.animate([{opacity: 1}, {opacity: 0}], {duration: 220}).onfinish = done;
-  $('aboutBtn').focus({preventScroll: true});
+  if (e && e.detail > 0) document.activeElement.blur(); else $('aboutBtn').focus({preventScroll: true});
 }
 $('aboutBtn').addEventListener('click', showIntro);
 $('introGo').addEventListener('click', hideIntro);
@@ -403,25 +656,43 @@ $('introX').addEventListener('click', hideIntro);
 $('intro').addEventListener('click', function(e){ if (e.target === this) hideIntro(); });
 
 /* ---------- events ---------- */
-$('semesters').addEventListener('click', function(e){ var b = e.target.closest('[data-sem]'); if (!b) return; state.sem = b.dataset.sem; close(); render(); fitVisible(); });
-$('concepts').addEventListener('click', function(e){ var b = e.target.closest('[data-con]'); if (!b) return; state.con = b.dataset.con; close(); render(); fitVisible(); });
-$('list').addEventListener('click', function(e){ var b = e.target.closest('[data-id]'); if (b) open(b.dataset.id, false); });
+function refilter(){ close(true); render(); fitVisible(); if (state.view === 'sheet') $('sheet').scrollTop = 0; }
+function search(q){
+  state.q = q.trim(); state.terms = fold(state.q).split(/\s+/).filter(Boolean);
+}
+$('semesters').addEventListener('click', function(e){ var b = e.target.closest('[data-sem]'); if (!b) return; state.sem = b.dataset.sem; refilter(); });
+$('concepts').addEventListener('click', function(e){ var b = e.target.closest('[data-con]'); if (!b) return; state.con = b.dataset.con; refilter(); });
+var qTimer = 0;
+$('q').addEventListener('input', function(){ clearTimeout(qTimer); qTimer = setTimeout(function(){ search($('q').value); refilter(); }, 220); });
+document.addEventListener('click', function(e){
+  if (!e.target.closest('[data-clear]')) return;
+  $('q').value = ''; search(''); state.sem = state.con = 'all'; refilter();
+});
+$('vMap').addEventListener('click', function(){ setView('map'); });
+$('vSheet').addEventListener('click', function(){ setView('sheet'); });
+$('cards').addEventListener('click', function(e){
+  var c = e.target.closest('.cd'); if (!c) return;
+  if (e.target.closest('.cdloc')){ setView('map'); open(c.dataset.id); }
+  else if (e.target.closest('.cdopen')) open(c.dataset.id);
+});
+$('dfacts').addEventListener('click', function(e){ if (e.target.closest('[data-tomap]')) setView('map'); });
+$('list').addEventListener('click', function(e){ var b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); });
 $('list').addEventListener('mouseover', function(e){ var b = e.target.closest('[data-id]'); highlight(b ? b.dataset.id : state.current); });
 $('list').addEventListener('mouseleave', function(){ highlight(state.current); });
-$('back').addEventListener('click', function(){ close(); fitVisible(); });
+$('back').addEventListener('click', function(){ close(); if (state.view === 'map') fitVisible(); });
 $('prev').addEventListener('click', function(){ step(-1); });
 $('next').addEventListener('click', function(){ step(1); });
 $('gallery').addEventListener('click', function(e){
   var s = e.target.closest('.slide'); if (!s || !state.current) return;
   lbOpen(state.current, +s.dataset.i, s.querySelector('img'));
 });
-$('dots').addEventListener('click', function(e){
+$('strip').addEventListener('click', function(e){
   var b = e.target.closest('[data-i]'); if (!b) return;
   var g = $('gallery'); g.scrollTo({left: g.clientWidth * +b.dataset.i, behavior: 'smooth'});
 });
 $('gallery').addEventListener('scroll', function(){
   var g = $('gallery'), i = Math.round(g.scrollLeft / Math.max(1, g.clientWidth));
-  document.querySelectorAll('#dots button').forEach(function(b, j){ b.setAttribute('aria-current', String(j === i)); });
+  document.querySelectorAll('#strip button').forEach(function(b, j){ b.setAttribute('aria-current', String(j === i)); });
   var n = g.children.length; if (n > 1) $('gcount').textContent = (i + 1) + ' / ' + n;
 });
 document.addEventListener('keydown', function(e){
@@ -430,10 +701,11 @@ document.addEventListener('keydown', function(e){
     if (e.key === 'ArrowRight') lbStep(1); else if (e.key === 'ArrowLeft') lbStep(-1); else if (e.key === 'Escape') lbClose();
     return;
   }
+  if (e.key === 'Escape' && trayFor){ var el = trayFor.el; hideTray(); el.focus({preventScroll: true}); return; }
   if ($('detail').hidden || /input|textarea/i.test(e.target.tagName)) return;
   if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') close();
 });
-window.addEventListener('hashchange', function(){ var id = location.hash.slice(1); if (id && id !== state.current) open(id, false); });
+window.addEventListener('hashchange', route);
 
 /* ---------- load ---------- */
 fetch('data/semesters.json').then(function(r){ return r.json(); }).then(function(sems){
@@ -441,15 +713,19 @@ fetch('data/semesters.json').then(function(r){ return r.json(); }).then(function
   return Promise.all(sems.map(function(s){ return fetch(s.file).then(function(r){ return r.json(); }); }));
 }).then(function(files){
   files.forEach(function(f){ state.items = state.items.concat(f.items); });
-  state.items.forEach(function(it){ state.byId[it.id] = it; });
+  state.items.forEach(function(it){
+    state.byId[it.id] = it;
+    it.find = fold([it.title, it.place, CONCEPTS[it.concept].name, it.text].join(' ')).replace(/\s+/g, ' ');
+  });
   renderStatic(); render();
-  var id = location.hash.slice(1);
-  if (id && state.byId[id]) open(id, false);
+  var h = location.hash.slice(1);
+  if (state.byId[h]) open(h);
   else {
-    setTimeout(fitVisible, 300);
+    needFit = true;
+    if (h === 'contact-sheet') setView('sheet'); else setTimeout(fitVisible, 300);
     if (!store.get('wos-intro')) showIntro();
   }
 }).catch(function(){
-  $('list').innerHTML = '<li class="empty">The places could not be loaded. Please reload the page.</li>';
+  $('list').innerHTML = '<li><div class="empty"><p>The places could not be loaded. Reload the page to try again.</p></div></li>';
 });
 })();

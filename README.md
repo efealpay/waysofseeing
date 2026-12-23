@@ -10,10 +10,22 @@ Live at https://waysofseeing.efealpay.com
 Plain static files, no build step. GitHub Pages serves them as they are.
 
 - `index.html`, `style.css`, `app.js`: the page
-- `vendor/`: Leaflet 1.9.4 and Leaflet.markercluster 1.5.3 (copied in, no CDN)
+- `vendor/`: MapLibre GL JS and supercluster (copied in, no CDN)
+- `tools/prepare_semester.py`: records photo sizes and makes missing thumbnails
 - `data/semesters.json`: the list of semesters shown in the filter
 - `data/<semester>.json`: one file per semester, one entry per place
 - `img/<semester>/`: photos (`<id>-1.jpg`, `<id>-2.jpg`, …) and `thumb/<id>.jpg` (160 px, used on the map pins)
+
+## Two views
+
+- **Map** (the opening view): photo pins, stacks that show their contents when you point at or tap them, and a side list.
+- **Contact sheet**: every photo in its own proportions with title, opening lines and place.
+  Direct link: `waysofseeing.efealpay.com/#contact-sheet`
+
+Semester, idea and search apply to both. Search covers titles, places, ideas and full texts, and ignores
+Turkish accents (`kavaklidere` finds Kavaklıdere).
+
+When `style.css` or `app.js` changes, raise the `?v=` number in `index.html` so returning visitors get the new files.
 
 ## Adding a new semester
 
@@ -30,6 +42,8 @@ Plain static files, no build step. GitHub Pages serves them as they are.
 ]
 ```
 
+6. Run `python3 tools/prepare_semester.py <semester>`. It adds each photo's pixel size (`sizes`) to the data file, which the contact sheet needs for its layout.
+
 ## One place in a semester file
 
 ```json
@@ -44,6 +58,7 @@ Plain static files, no build step. GitHub Pages serves them as they are.
   "lng": 32.8567,
   "loc": "gps",
   "photos": ["fa171-f26-01-1.jpg"],
+  "sizes": [[506, 900]],
   "text": "Paragraph one.\n\nParagraph two."
 }
 ```
