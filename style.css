@@ -244,7 +244,7 @@ h2{margin:6px 0 14px;font-size:28px;line-height:1.12;font-stretch:110%;letter-sp
 .maplibregl-ctrl-attrib{font-size:11px}
 .maplibregl-ctrl-group{border-radius:10px!important;background:var(--card)!important;box-shadow:0 0 0 1px var(--line),var(--shadow)!important}
 .maplibregl-ctrl-group button+button{border-top-color:var(--line)!important}
-.maplibregl-ctrl-attrib.maplibregl-compact{background:var(--card)}
+.maplibregl-ctrl-attrib.maplibregl-compact{background:var(--card);color:var(--mut)}
 .maplibregl-ctrl-attrib,.maplibregl-ctrl-attrib a{color:var(--mut)}
 :root:not([data-theme=light]) .maplibregl-ctrl-icon,:root:not([data-theme=light]) .maplibregl-ctrl-attrib-button{filter:invert(1)}
 

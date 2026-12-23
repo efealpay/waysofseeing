@@ -734,9 +734,10 @@ document.addEventListener('keydown', function(e){
 window.addEventListener('hashchange', route);
 
 /* ---------- load ---------- */
-fetch('data/semesters.json').then(function(r){ return r.json(); }).then(function(sems){
+var FRESH = {cache: 'no-cache'};        // ask the server each time, so a new place shows at once
+fetch('data/semesters.json', FRESH).then(function(r){ return r.json(); }).then(function(sems){
   state.semesters = sems;
-  return Promise.all(sems.map(function(s){ return fetch(s.file).then(function(r){ return r.json(); }); }));
+  return Promise.all(sems.map(function(s){ return fetch(s.file, FRESH).then(function(r){ return r.json(); }); }));
 }).then(function(files){
   files.forEach(function(f){ state.items = state.items.concat(f.items); });
   state.items.forEach(function(it){
