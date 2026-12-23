@@ -66,15 +66,17 @@ function ratio(it, i){ var z = it.sizes && it.sizes[i || 0]; return z ? z[0] / z
 var small = window.matchMedia('(max-width:820px)');
 
 /* ---------- map ---------- */
-var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-var STYLES = (dark ? ['https://tiles.openfreemap.org/styles/dark'] : [])
-  .concat(['https://tiles.openfreemap.org/styles/positron']);
-var PLAIN = {version: 8, sources: {}, layers: [{id: 'bg', type: 'background',
-  paint: {'background-color': dark ? '#1b1b1b' : '#efede7'}}]};
-var styleIdx = 0, plain = false, styleOk = false;
+var theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+var TILES = 'https://tiles.openfreemap.org/styles/';
+var tries = [], styleOk = false, styleTimer = 0;
+function stylesFor(t){ return t === 'dark' ? [TILES + 'dark', TILES + 'positron'] : [TILES + 'positron']; }
+function plainStyle(){
+  return {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': theme === 'dark' ? '#17181b' : '#eceef1'}}]};
+}
+tries = stylesFor(theme);
 
 var map = new maplibregl.Map({
-  container: 'map', style: STYLES[0], center: [32.80, 39.90], zoom: 10.6,
+  container: 'map', style: tries.shift(), center: [32.80, 39.90], zoom: 10.6,
   minZoom: 8, maxZoom: 18.5, attributionControl: {compact: true},
   dragRotate: false, pitchWithRotate: false, fadeDuration: 250
 });
@@ -82,14 +84,28 @@ map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-left');
 map.scrollZoom.setWheelZoomRate(1/300);
 
-function useNextStyle(){
-  styleIdx++;
-  if (styleIdx < STYLES.length) map.setStyle(STYLES[styleIdx]);
-  else if (!plain){ plain = true; map.setStyle(PLAIN); $('mapnote').hidden = false; }
+function watchStyle(){ styleOk = false; clearTimeout(styleTimer); styleTimer = setTimeout(function(){ if (!styleOk) nextStyle(); }, 7000); }
+function nextStyle(){                  // the next street map in line, or a plain ground when none loads
+  if (tries.length){ watchStyle(); map.setStyle(tries.shift(), {diff: false}); }
+  else { styleOk = true; clearTimeout(styleTimer); map.setStyle(plainStyle(), {diff: false}); $('mapnote').hidden = false; }
 }
-map.on('style.load', function(){ styleOk = true; });
-map.on('error', function(){ if (!styleOk) useNextStyle(); });
-setTimeout(function(){ if (!styleOk) useNextStyle(); }, 7000);
+map.on('style.load', function(){ styleOk = true; clearTimeout(styleTimer); });
+map.on('error', function(){ if (!styleOk) nextStyle(); });
+watchStyle();
+
+/* ---------- light and dark ---------- */
+function labelTheme(){
+  var to = 'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' mode';
+  $('themeBtn').setAttribute('aria-label', to); $('themeBtn').title = to;
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#ffffff';
+}
+$('themeBtn').addEventListener('click', function(){
+  theme = theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme; store.set('wos-theme', theme);
+  labelTheme(); $('mapnote').hidden = true;
+  tries = stylesFor(theme); nextStyle();
+});
+labelTheme();
 
 /* ---------- clustering (supercluster) and photo markers ---------- */
 var index = null;
@@ -108,7 +124,7 @@ function thumbUrl(it){ return 'img/' + it.semester + '/thumb/' + it.id + '.jpg';
 function pinEl(it){
   var wrap = document.createElement('div'); wrap.className = 'mk'; wrap.style.setProperty('--c0', 'var(--' + it.concept + ')');
   var b = document.createElement('button');
-  b.type = 'button'; b.className = 'tile mount' + (it.photos.length > 1 ? ' multi' : ''); b.dataset.id = it.id;
+  b.type = 'button'; b.className = 'tile mount'; b.dataset.id = it.id;
   b.style.setProperty('--c', 'var(--' + it.concept + ')');
   b.setAttribute('aria-label', it.title + ', ' + CONCEPTS[it.concept].name + ', ' + it.place);
   b.innerHTML = '<img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false">';
@@ -120,6 +136,16 @@ function pinEl(it){
   wrap.appendChild(b);
   return wrap;
 }
+function mixStrip(ids){                // a stack's strip is split between the ideas inside it
+  var n = {}, at = 0, stops = [];
+  ids.forEach(function(id){ var k = state.byId[id].concept; n[k] = (n[k] || 0) + 1; });
+  Object.keys(CONCEPTS).forEach(function(k){
+    if (!n[k]) return;
+    var to = at + n[k] / ids.length * 100;
+    stops.push('var(--' + k + ') ' + at.toFixed(1) + '% ' + to.toFixed(1) + '%'); at = to;
+  });
+  return '<i class="mix" style="background:linear-gradient(90deg,' + stops.join(',') + ')"></i>';
+}
 function clusterEl(f){
   var wrap = document.createElement('div'); wrap.className = 'mk mkc';
   var b = document.createElement('button');
@@ -130,7 +156,7 @@ function clusterEl(f){
   b.setAttribute('aria-label', ids.length + ' places here. Open the stack');
   b.innerHTML = ids.slice(0, 3).map(function(id, i){
     var it = state.byId[id];
-    return '<span class="card mount c' + i + '" style="--c:var(--' + it.concept + ')"><img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false"></span>';
+    return '<span class="card mount c' + i + '"><img alt="" src="' + esc(thumbUrl(it)) + '" draggable="false">' + (i ? '' : mixStrip(ids)) + '</span>';
   }).reverse().join('') + '<span class="num">' + ids.length + '</span>';
   var zoomIn = function(){
     hideTray();
@@ -410,7 +436,7 @@ function renderSheet(){
   $('cards').innerHTML = v.length ? v.map(function(it){
     return '<article class="cd'+(it.id === state.current ? ' on' : '')+'" data-id="'+esc(it.id)+'" style="--c:var(--'+esc(it.concept)+')">'
       + '<button type="button" class="cdopen" aria-label="Read: '+esc(it.title)+'">'
-      + '<span class="mount'+(it.photos.length > 1 ? ' multi' : '')+'"><img loading="lazy" alt="" src="'+esc(photoUrl(it, it.photos[0]))+'" style="aspect-ratio:'+ratio(it).toFixed(4)+'"></span>'
+      + '<span class="mount"><img loading="lazy" alt="" src="'+esc(photoUrl(it, it.photos[0]))+'" style="aspect-ratio:'+ratio(it).toFixed(4)+'"></span>'
       + '<span class="cdmeta">'+idea(it.concept)+'<span>'+esc(semLabel(it.semester))+(it.photos.length > 1 ? ', '+photosN(it) : '')+'</span></span>'
       + '<b class="cdt">'+hl(it.title)+'</b><span class="ex">'+hl(excerpt(it))+'</span></button>'
       + '<button type="button" class="cdloc" title="Show on the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>'

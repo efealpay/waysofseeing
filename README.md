@@ -25,6 +25,12 @@ Plain static files, no build step. GitHub Pages serves them as they are.
 Semester, idea and search apply to both. Search covers titles, places, ideas and full texts, and ignores
 Turkish accents (`kavaklidere` finds Kavaklıdere).
 
+## Colours
+
+The palette follows the course presentations: black ground, white type and yellow `#FFD400` for whatever is
+active or highlighted. The page opens dark; the sun/moon button switches to light, and the browser remembers
+the choice. Yellow is never used for an idea. All colours are at the top of `style.css`, once for each mode.
+
 When `style.css` or `app.js` changes, raise the `?v=` number in `index.html` so returning visitors get the new files.
 
 ## Adding a new semester
